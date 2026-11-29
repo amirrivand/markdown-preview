@@ -6,7 +6,7 @@
  * render model (blocks → inline segments) that React components render.
  *
  * Supported: GFM (tables, task lists, strike, autolinks), GitHub alerts,
- * KaTeX math ($ / $$), Mermaid (flowchart + sequence, custom SVG), footnotes,
+ * KaTeX math ($ / $$), Mermaid (via mermaid.js), footnotes,
  * emoji shortcodes, Cursor citation fences (`start:end:path`), YAML front
  * matter, <details>, HTML <div dir lang>, <bdi>, <kbd>, <br>, reference links,
  * setext headings, indented code, per-block direction detection.
@@ -204,6 +204,8 @@ export interface DocModel {
   blocks: BlockView[];
   counts: DirCounts;
   footnotes: FootnoteView[];
+  /** Dominant writing direction by character volume (for preview/print). */
+  docDir: Dir;
 }
 
 /* ------------------------------------------------------------------ */
@@ -228,7 +230,7 @@ export function sample(): string {
     '> Inline math like $E=mc^2$ and display math both render with KaTeX.',
     '',
     '> [!WARNING]',
-    '> Mermaid in Cursor native preview supports flowchart, sequence, class, state, ER, and XY chart.',
+    '> Mermaid diagrams render with the full Mermaid engine (flowchart, sequence, class, state, ER, …).',
     '',
     '## HTML + BDI (RTL)',
     '',
@@ -244,7 +246,7 @@ export function sample(): string {
     '',
     '- [x] Paste / Clear / PDF / scroll sync',
     '- [x] GitHub alerts (`NOTE` `TIP` `IMPORTANT` `WARNING` `CAUTION`)',
-    '- [ ] Full Mermaid engine (native subset rendered here)',
+    '- [ ] Full Mermaid engine (flowchart, sequence, …)',
     '- See the [Cursor docs][cursor] and local [AGENTS][agents].',
     '',
     '## Math',
@@ -303,7 +305,7 @@ export function sample(): string {
     '| Tables / strike | yes | yes |',
     '| Alerts | ext / GH | yes |',
     '| KaTeX `$` / `$$` | classic | yes |',
-    '| Mermaid subset | native | yes |',
+    '| Mermaid engine | classic | yes |',
     '',
     '---',
     '',
@@ -358,6 +360,28 @@ export function strongDir(t: unknown): Dir | null {
   return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(m[0]) ? 'rtl' : 'ltr';
 }
 
+/**
+ * Document print/preview direction from character volume.
+ * Strips fenced code / Mermaid so diagram tokens do not bias LTR.
+ * Ties go to RTL when any Arabic/Persian letters exist.
+ */
+export function contentVolumeDir(src: string): Dir {
+  const plain = String(src || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ');
+  let rtl = 0;
+  let ltr = 0;
+  for (const ch of plain) {
+    if (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(ch)) rtl++;
+    else if (/[A-Za-z]/.test(ch)) ltr++;
+  }
+  if (rtl === 0 && ltr === 0) return 'ltr';
+  if (rtl === ltr) return rtl > 0 ? 'rtl' : 'ltr';
+  return rtl > ltr ? 'rtl' : 'ltr';
+}
+
 function attr(attrs: string, name: string): string {
   const re = new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i');
   const m = String(attrs || '').match(re);
@@ -371,10 +395,6 @@ function seg(kind: SegKind, t: string, fmt?: InlineFmt): Seg {
 function safeHref(u: string): string {
   if (/^(https?:|mailto:)/i.test(u) || /^#/.test(u) || /^\.\.?\/|^\/[A-Za-z]/.test(u)) return u;
   return '#';
-}
-
-function escXml(s: string): string {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function findClose(L: string[], start: number, tag: string): number {
@@ -395,288 +415,24 @@ function findClose(L: string[], start: number, tag: string): number {
 }
 
 /* ------------------------------------------------------------------ */
-/* Mermaid (custom SVG: flowchart + sequence)                          */
+/* Mermaid diagrams are rendered client-side via mermaid.js (dagre).   */
 /* ------------------------------------------------------------------ */
 
-interface FlowResult {
-  ok: boolean;
-  url?: string;
-  err?: string;
-  title: string;
-}
-
-function svgUrl(svg: string): string {
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
-export function renderSequence(src: string): FlowResult {
-  const lines = String(src || '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !/^sequenceDiagram/i.test(l) && !l.startsWith('%%'));
-  const actors: { id: string; label: string }[] = [];
-  const seen: Record<string, boolean> = {};
-  const msgs: { a: string; b: string; dash: boolean; label: string }[] = [];
-  const ensure = (id: string, label?: string) => {
-    if (!seen[id]) {
-      seen[id] = true;
-      actors.push({ id, label: label || id });
-    } else if (label) {
-      const a = actors.find((x) => x.id === id);
-      if (a) a.label = label;
-    }
-  };
-  lines.forEach((l) => {
-    let m = l.match(/^participant\s+(\w+)(?:\s+as\s+(.+))?$/i);
-    if (m) {
-      ensure(m[1], m[2] || m[1]);
-      return;
-    }
-    m = l.match(/^actor\s+(\w+)(?:\s+as\s+(.+))?$/i);
-    if (m) {
-      ensure(m[1], m[2] || m[1]);
-      return;
-    }
-    m = l.match(/^(\w+)\s*(-->>|->>|-->|->)\s*(\w+)\s*:\s*(.+)$/);
-    if (m) {
-      ensure(m[1]);
-      ensure(m[3]);
-      msgs.push({ a: m[1], b: m[3], dash: m[2].indexOf('--') >= 0, label: m[4].trim() });
-    }
-  });
-  if (!actors.length) return { ok: false, err: src, title: 'SEQUENCE' };
-  const colW = 120,
-    pad = 28,
-    top = 36,
-    rowH = 44;
-  const W = pad * 2 + actors.length * colW;
-  const H = top + 40 + msgs.length * rowH + 24;
-  const pos: Record<string, number> = {};
-  actors.forEach((a, i) => {
-    pos[a.id] = pad + colW * i + colW / 2;
-  });
-  const parts: string[] = [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">',
-  ];
-  parts.push(
-    '<defs><marker id="sarrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0F766E"/></marker></defs>',
-  );
-  actors.forEach((a) => {
-    const x = pos[a.id];
-    parts.push(
-      '<line x1="' + x + '" y1="' + (top + 18) + '" x2="' + x + '" y2="' + (H - 16) + '" stroke="#C9C2B4" stroke-dasharray="4 4"/>',
-    );
-    parts.push(
-      '<rect x="' + (x - 48) + '" y="' + (top - 18) + '" width="96" height="32" rx="8" fill="#EAF5F2" stroke="#0F766E"/>',
-    );
-    parts.push(
-      '<text x="' + x + '" y="' + (top + 3) + '" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="12" font-weight="600" fill="#134E4A">' +
-        escXml(a.label) +
-        '</text>',
-    );
-  });
-  msgs.forEach((msg, i) => {
-    const y = top + 48 + i * rowH;
-    const x1 = pos[msg.a],
-      x2 = pos[msg.b];
-    const dash = msg.dash ? ' stroke-dasharray="5 4"' : '';
-    parts.push(
-      '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="#0F766E" stroke-width="1.7"' + dash + ' marker-end="url(#sarrow)"/>',
-    );
-    parts.push(
-      '<text x="' + (x1 + x2) / 2 + '" y="' + (y - 6) + '" text-anchor="middle" font-family="Vazirmatn,IBM Plex Mono,sans-serif" font-size="11.5" fill="#0F4C47">' +
-        escXml(msg.label) +
-        '</text>',
-    );
-  });
-  parts.push('</svg>');
-  return { ok: true, url: svgUrl(parts.join('')), title: 'SEQUENCE' };
-}
-
-interface FlowNode {
-  id: string;
-  label: string;
-  shape: 'rect' | 'round' | 'diamond' | 'circle';
-}
-
-export function renderFlow(src: string): FlowResult {
-  const raw = String(src || '');
-  if (/^\s*sequenceDiagram\b/i.test(raw)) return renderSequence(raw);
-  const lines = raw
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('%%'));
-  if (!lines.length) return { ok: false, err: 'Empty diagram', title: 'MERMAID' };
-  if (/^(classDiagram|stateDiagram|erDiagram|xychart)/i.test(lines[0])) {
-    return {
-      ok: false,
-      err: 'Supported in Cursor classic Mermaid engine.\nNative subset here: flowchart + sequenceDiagram.\n\n' + raw,
-      title: lines[0].split(/\s/)[0].toUpperCase(),
-    };
-  }
-  let dir = 'TD';
-  const nodes: Record<string, FlowNode> = {};
-  const edges: { a: string; b: string; label: string }[] = [];
-  const order: string[] = [];
-  const head = lines[0].match(/^(?:flowchart|graph)\s+(TD|TB|BT|LR|RL)\b/i);
-  let i = 0;
-  if (head) {
-    dir = head[1].toUpperCase();
-    if (dir === 'TB') dir = 'TD';
-    i = 1;
-  } else if (/^(?:flowchart|graph)\b/i.test(lines[0])) i = 1;
-  const ensure = (id: string, label?: string, shape?: FlowNode['shape']) => {
-    if (!nodes[id]) {
-      nodes[id] = { id, label: label || id, shape: shape || 'rect' };
-      order.push(id);
-    } else {
-      if (label) nodes[id].label = label;
-      if (shape) nodes[id].shape = shape;
-    }
-  };
-  const nodeRe = /^([A-Za-z_][\w-]*)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|\(\(([^)]*)\)\))?$/;
-  const edgeRe =
-    /^([A-Za-z_][\w-]*)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|\(\(([^)]*)\)\))?\s*(-->|---|-.->|==>)\s*(?:\|([^|]*)\|\s*)?([A-Za-z_][\w-]*)\s*(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|\(\(([^)]*)\)\))?$/;
-  for (; i < lines.length; i++) {
-    const l = lines[i];
-    let m = l.match(edgeRe);
-    if (m) {
-      const a = m[1],
-        b = m[8];
-      const al = m[2] || m[3] || m[4] || m[5];
-      const bl = m[9] || m[10] || m[11] || m[12];
-      const ash = m[4] ? 'diamond' : m[3] ? 'round' : m[5] ? 'circle' : 'rect';
-      const bsh = m[11] ? 'diamond' : m[10] ? 'round' : m[12] ? 'circle' : 'rect';
-      ensure(a, al, al ? ash : undefined);
-      ensure(b, bl, bl ? bsh : undefined);
-      edges.push({ a, b, label: (m[7] || '').trim() });
-      continue;
-    }
-    m = l.match(nodeRe);
-    if (m) {
-      const lab = m[2] || m[3] || m[4] || m[5];
-      const sh = m[4] ? 'diamond' : m[3] ? 'round' : m[5] ? 'circle' : 'rect';
-      ensure(m[1], lab, lab ? sh : 'rect');
-    }
-  }
-  const ids = order.length ? order : Object.keys(nodes);
-  if (!ids.length) return { ok: false, err: src, title: 'FLOWCHART' };
-  const children: Record<string, string[]> = {};
-  ids.forEach((id) => {
-    children[id] = [];
-  });
-  edges.forEach((e) => {
-    if (children[e.a]) children[e.a].push(e.b);
-  });
-  const rank: Record<string, number> = {};
-  const roots = ids.filter((id) => !edges.some((e) => e.b === id));
-  const q = (roots.length ? roots : [ids[0]]).slice();
-  q.forEach((id) => {
-    rank[id] = 0;
-  });
-  // Guard against cycles (rank can never legitimately exceed the node count).
-  while (q.length) {
-    const u = q.shift() as string;
-    (children[u] || []).forEach((v) => {
-      const nr = (rank[u] || 0) + 1;
-      if (nr > ids.length) return;
-      if (rank[v] === undefined || nr > rank[v]) {
-        rank[v] = nr;
-        q.push(v);
-      }
-    });
-  }
-  ids.forEach((id) => {
-    if (rank[id] === undefined) rank[id] = 0;
-  });
-  const levels: Record<number, string[]> = {};
-  ids.forEach((id) => {
-    const r = rank[id];
-    if (!levels[r]) levels[r] = [];
-    levels[r].push(id);
-  });
-  const isLR = dir === 'LR' || dir === 'RL';
-  const nw = 132,
-    nh = 44,
-    gapX = 36,
-    gapY = 54,
-    pad = 28;
-  const ranks = Object.keys(levels)
-    .map(Number)
-    .sort((a, b) => a - b);
-  const pos: Record<string, { x: number; y: number; cx: number; cy: number }> = {};
-  let maxX = 0,
-    maxY = 0;
-  ranks.forEach((r) => {
-    const row = levels[r];
-    row.forEach((id, idx) => {
-      const x = isLR ? pad + r * (nw + gapX) : pad + idx * (nw + gapX);
-      const y = isLR ? pad + idx * (nh + gapY) : pad + r * (nh + gapY);
-      pos[id] = { x, y, cx: x + nw / 2, cy: y + nh / 2 };
-      maxX = Math.max(maxX, x + nw);
-      maxY = Math.max(maxY, y + nh);
-    });
-  });
-  const W = maxX + pad,
-    H = maxY + pad;
-  const parts: string[] = [];
-  parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">');
-  parts.push(
-    '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0F766E"/></marker></defs>',
-  );
-  edges.forEach((e) => {
-    const a = pos[e.a],
-      b = pos[e.b];
-    if (!a || !b) return;
-    let x1 = a.cx,
-      y1 = a.cy,
-      x2 = b.cx,
-      y2 = b.cy;
-    if (isLR) {
-      x1 = a.x + nw;
-      x2 = b.x;
-    } else {
-      y1 = a.y + nh;
-      y2 = b.y;
-    }
-    const mx = (x1 + x2) / 2,
-      my = (y1 + y2) / 2;
-    parts.push(
-      '<path d="M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>',
-    );
-    if (e.label)
-      parts.push(
-        '<rect x="' + (mx - e.label.length * 3.4 - 6) + '" y="' + (my - 10) + '" width="' + (e.label.length * 6.8 + 12) + '" height="18" rx="9" fill="#FFFEFA" stroke="#C9E4DC"/><text x="' + mx + '" y="' + (my + 3) + '" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11" fill="#0F4C47">' + escXml(e.label) + '</text>',
-      );
-  });
-  ids.forEach((id) => {
-    const n = nodes[id],
-      p = pos[id];
-    const label = n.label || id;
-    if (n.shape === 'diamond') {
-      const cx = p.cx,
-        cy = p.cy,
-        w = nw * 0.48,
-        h = nh * 0.62;
-      parts.push(
-        '<polygon points="' + cx + ',' + (cy - h) + ' ' + (cx + w) + ',' + cy + ' ' + cx + ',' + (cy + h) + ' ' + (cx - w) + ',' + cy + '" fill="#EAF5F2" stroke="#0F766E" stroke-width="1.8"/>',
-      );
-    } else if (n.shape === 'circle') {
-      parts.push(
-        '<ellipse cx="' + p.cx + '" cy="' + p.cy + '" rx="' + nw * 0.36 + '" ry="' + nh * 0.48 + '" fill="#EAF5F2" stroke="#0F766E" stroke-width="1.8"/>',
-      );
-    } else {
-      const rr = n.shape === 'round' ? 18 : 10;
-      parts.push(
-        '<rect x="' + p.x + '" y="' + p.y + '" width="' + nw + '" height="' + nh + '" rx="' + rr + '" fill="#EAF5F2" stroke="#0F766E" stroke-width="1.8"/>',
-      );
-    }
-    parts.push(
-      '<text x="' + p.cx + '" y="' + (p.cy + 4) + '" text-anchor="middle" font-family="Vazirmatn,IBM Plex Mono,sans-serif" font-size="12.5" font-weight="600" fill="#134E4A">' + escXml(label) + '</text>',
-    );
-  });
-  parts.push('</svg>');
-  return { ok: true, url: svgUrl(parts.join('')), title: 'FLOWCHART' };
+export function flowDiagramTitle(src: string): string {
+  const head = String(src || '')
+    .trim()
+    .split(/\n/, 1)[0]
+    .trim();
+  if (/^sequenceDiagram\b/i.test(head)) return 'SEQUENCE';
+  if (/^(?:flowchart|graph)\b/i.test(head)) return 'FLOWCHART';
+  if (/^classDiagram\b/i.test(head)) return 'CLASS';
+  if (/^stateDiagram/i.test(head)) return 'STATE';
+  if (/^erDiagram\b/i.test(head)) return 'ER';
+  if (/^gantt\b/i.test(head)) return 'GANTT';
+  if (/^pie\b/i.test(head)) return 'PIE';
+  if (/^xychart/i.test(head)) return 'XY CHART';
+  if (/^journey\b/i.test(head)) return 'JOURNEY';
+  return 'MERMAID';
 }
 
 /* ------------------------------------------------------------------ */
@@ -1263,11 +1019,12 @@ class MarkdownEngine {
       v.copyKey = v.key + ':' + text.length;
       v.lines = text.split('\n').map((t, n) => ({ key: 'l' + n, n: n + 1, t: t === '' ? ' ' : t }));
     } else if (b.k === 'flow') {
-      const flow = renderFlow(b.text || '');
-      v.flowOk = flow.ok;
-      v.svgUrl = flow.url || '';
-      v.flowErr = flow.err || b.text || '';
-      v.flowTitle = flow.title || 'MERMAID';
+      const text = b.text || '';
+      v.text = text;
+      v.flowOk = !!text.trim();
+      v.svgUrl = '';
+      v.flowErr = '';
+      v.flowTitle = flowDiagramTitle(text);
     } else if (b.k === 'math') {
       v.text = b.text || '';
     } else if (b.k === 'table') {
@@ -1294,8 +1051,9 @@ class MarkdownEngine {
     fnList.forEach((fn, i) => {
       this.fnMap[String(fn.id).toLowerCase()] = i + 1;
     });
-    const docDir = strongDir(src) || 'ltr';
-    const prevRef = { v: docDir };
+    const volumeDir = contentVolumeDir(src);
+    const seedDir = strongDir(src) || volumeDir;
+    const prevRef = { v: seedDir };
     const counts: DirCounts = { rtl: 0, ltr: 0, lock: 0 };
     const blocks = parsed.blocks.map((b, idx) => this.mapBlock(b, idx, mode, prevRef, counts, 'b'));
     const footnotes: FootnoteView[] = fnList.map((fn, i) => ({
@@ -1304,7 +1062,7 @@ class MarkdownEngine {
       aid: 'fn-' + String(fn.id).toLowerCase(),
       segs: this.inline(fn.text || ''),
     }));
-    return { blocks, counts, footnotes };
+    return { blocks, counts, footnotes, docDir: volumeDir };
   }
 }
 

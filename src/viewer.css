@@ -1177,13 +1177,63 @@ button:focus-visible {
   letter-spacing: 0.04em;
 }
 .flowb {
-  padding: 18px 12px;
-  overflow: auto;
+  padding: 12px 8px;
+  overflow: visible;
   text-align: center;
 }
+.flow-grab {
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  background: #fbfaf7;
+  padding: 10px;
+  text-align: center;
+  touch-action: none;
+}
+.flow-grab.is-grabbable {
+  cursor: grab;
+}
+.flow-grab.is-grabbing {
+  cursor: grabbing;
+  user-select: none;
+}
+.flow-svg {
+  display: inline-block;
+  max-width: none;
+  line-height: 0;
+  /* Isolate Mermaid SVG from preview typography / RTL inheritance */
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+.flow-svg svg,
 .flowb svg {
-  max-width: 100%;
-  height: auto;
+  max-width: none !important;
+  width: auto !important;
+  height: auto !important;
+  display: block;
+}
+.flow-svg .nodeLabel,
+.flow-svg .edgeLabel,
+.flow-svg .label {
+  font-family: Vazirmatn, "IBM Plex Mono", system-ui, sans-serif;
+  color: #134e4a;
+}
+.flow-svg .nodeLabel[dir="rtl"],
+.flow-svg .edgeLabel[dir="rtl"] {
+  text-align: right;
+}
+.flow-pending {
+  padding: 18px 8px;
+  font: 13px/1.5 var(--font-mono);
+  color: var(--muted);
+}
+.md[dir="rtl"] {
+  text-align: right;
+}
+.md[dir="ltr"] {
+  text-align: left;
 }
 .flow-err {
   margin: 0;
@@ -1365,9 +1415,17 @@ button:focus-visible {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+  .flow-grab {
+    max-height: none !important;
+    overflow: visible !important;
+    cursor: default !important;
+  }
   .md img,
-  .md svg {
+  .md svg,
+  .flow-svg svg {
     max-width: 100% !important;
+    width: 100% !important;
+    height: auto !important;
     break-inside: avoid;
     page-break-inside: avoid;
   }

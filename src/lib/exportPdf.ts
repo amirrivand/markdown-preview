@@ -203,12 +203,56 @@ const PRINT_CSS = `
     font: 9.5pt/1.55 "IBM Plex Mono", ui-monospace, monospace;
     white-space: pre-wrap;
   }
-  .print-doc .flowb { padding: 10px; }
+  .print-doc .flow {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-doc .flowb {
+    padding: 8px 4px;
+    text-align: center;
+    overflow: visible !important;
+  }
+  .print-doc .flow-grab {
+    max-height: none !important;
+    overflow: visible !important;
+    cursor: default !important;
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .print-doc .flow-svg {
+    display: block;
+    max-width: 100%;
+    transform: none !important;
+    margin: 0 auto;
+  }
   .print-doc .flowb img,
   .print-doc .flowb svg,
+  .print-doc .flow-svg svg,
   .print-doc img.im {
     max-width: 100% !important;
+    width: 100% !important;
     height: auto !important;
+  }
+  .print-doc .flow-pending { display: none !important; }
+  .print-doc[dir="rtl"],
+  .print-doc[data-dir="rtl"] {
+    direction: rtl;
+    text-align: right;
+  }
+  .print-doc[dir="ltr"],
+  .print-doc[data-dir="ltr"] {
+    direction: ltr;
+    text-align: left;
+  }
+  .print-doc .flow,
+  .print-doc .cb,
+  .print-doc .cite,
+  .print-doc .fm,
+  .print-doc .mt {
+    direction: ltr;
+    text-align: left;
+    unicode-bidi: isolate;
   }
   .print-doc .mt {
     margin: 0 0 1em;
@@ -348,14 +392,14 @@ function appFontStylesheetHrefs(): string[] {
     .filter((href) => /fonts\.googleapis|Vazirmatn|IBM\+Plex|katex/i.test(href));
 }
 
-function buildPrintHtml(title: string, bodyHtml: string): string {
+function buildPrintHtml(title: string, bodyHtml: string, dir: 'rtl' | 'ltr'): string {
   const fontLinks = appFontStylesheetHrefs()
     .map((href) => `<link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}">`)
     .join('\n');
   const escTitle = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const lang = document.documentElement.lang || 'fa';
+  const lang = dir === 'rtl' ? 'fa' : document.documentElement.lang || 'en';
   return `<!DOCTYPE html>
-<html lang="${lang}">
+<html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=794">
@@ -363,12 +407,49 @@ function buildPrintHtml(title: string, bodyHtml: string): string {
 ${fontLinks}
 <style>${PRINT_CSS}</style>
 </head>
-<body>${bodyHtml}</body>
+<body dir="${dir}">${bodyHtml}</body>
 </html>`;
+}
+
+function waitForDiagramsReady(root: HTMLElement, ms = 8000): Promise<void> {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const tick = () => {
+      const pending = root.querySelectorAll('.flow-pending').length;
+      if (pending === 0 || Date.now() - start > ms) {
+        resolve();
+        return;
+      }
+      window.setTimeout(tick, 120);
+    };
+    tick();
+  });
+}
+
+/** Prepare flow SVGs so print shows the full diagram (no pan crop). */
+function prepareFlowsForPrint(clone: HTMLElement) {
+  clone.querySelectorAll('.flow-grab').forEach((node) => {
+    const el = node as HTMLElement;
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+    el.classList.remove('is-grabbing');
+    el.style.maxHeight = 'none';
+    el.style.overflow = 'visible';
+  });
+  clone.querySelectorAll('.flow-svg svg').forEach((node) => {
+    const svg = node as SVGSVGElement;
+    const vb = svg.viewBox?.baseVal;
+    if (vb && vb.width > 0 && vb.height > 0) {
+      svg.setAttribute('width', String(vb.width));
+      svg.setAttribute('height', String(vb.height));
+    }
+    svg.setAttribute('style', 'max-width:100%;width:100%;height:auto');
+  });
 }
 
 /**
  * Print only the rendered Markdown preview as a clean A4 document.
+ * Direction follows character volume (RTL when Persian/Arabic dominates).
  */
 export async function exportPreviewPdf(title = 'Locale MarkDown'): Promise<void> {
   const source =
@@ -380,6 +461,9 @@ export async function exportPreviewPdf(title = 'Locale MarkDown'): Promise<void>
     return;
   }
 
+  // Let Mermaid finish so the clone contains real SVG, not a spinner.
+  await waitForDiagramsReady(source);
+
   const clone = source.cloneNode(true) as HTMLElement;
   clone.id = 'md-print-root';
   clone.className = 'md print-doc';
@@ -390,6 +474,14 @@ export async function exportPreviewPdf(title = 'Locale MarkDown'): Promise<void>
   clone.querySelectorAll('details').forEach((d) => {
     (d as HTMLDetailsElement).open = true;
   });
+
+  const dirAttr = (clone.getAttribute('data-dir') || clone.getAttribute('dir') || '').toLowerCase();
+  const dir: 'rtl' | 'ltr' = dirAttr === 'rtl' ? 'rtl' : dirAttr === 'ltr' ? 'ltr' : 'ltr';
+  clone.setAttribute('dir', dir);
+  clone.setAttribute('data-dir', dir);
+  if (dir === 'rtl') clone.setAttribute('lang', 'fa');
+
+  prepareFlowsForPrint(clone);
 
   const iframe = document.createElement('iframe');
   iframe.setAttribute('title', 'Print preview');
@@ -420,7 +512,7 @@ export async function exportPreviewPdf(title = 'Locale MarkDown'): Promise<void>
   }
 
   doc.open();
-  doc.write(buildPrintHtml(title, clone.outerHTML));
+  doc.write(buildPrintHtml(title, clone.outerHTML, dir));
   doc.close();
 
   const cleanup = () => {

@@ -11,6 +11,7 @@ import {
 import { isInlineEditable } from '../lib/inlineEdit';
 import type { BlockView } from '../lib/markdown';
 import { CodeLines, HighlightedPre } from './CodeLines';
+import { MermaidDiagram } from './MermaidDiagram';
 import { KatexMath, Segments } from './Segments';
 
 interface BodyProps {
@@ -314,11 +315,7 @@ export function BlockBody({
         <figure className="flow">
           <div className="flowh">{b.flowTitle} · LTR</div>
           <div className="flowb">
-            {b.flowOk ? (
-              <img className="im" src={b.svgUrl} alt="Diagram" />
-            ) : (
-              <HighlightedPre className="flow-err" text={b.flowErr} lang="plaintext" />
-            )}
+            <MermaidDiagram source={b.text} />
           </div>
         </figure>
       );

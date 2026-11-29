@@ -40,6 +40,9 @@ export const Preview = memo(function Preview({
       <article
         id="md-print-root"
         className="md"
+        dir={model.docDir}
+        lang={model.docDir === 'rtl' ? 'fa' : undefined}
+        data-dir={model.docDir}
         data-guide={guides ? 'on' : 'off'}
         data-editing={editingKey ? 'true' : 'false'}
       >
