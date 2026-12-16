@@ -1,3 +1,4 @@
+import { BrandMark } from './BrandMark';
 import { HistoryPanel } from './HistoryPanel';
 import { Preview } from './Preview';
 import { SourceEditor } from './SourceEditor';
@@ -10,20 +11,15 @@ export function MobileViewer(v: ViewerState) {
   const onSource = v.mobileTab === 'source';
 
   return (
-    <div className="shell shell-mob" data-view="mobile" data-tab={v.mobileTab}>
+    <div
+      className="shell shell-mob"
+      data-view="mobile"
+      data-tab={v.mobileTab}
+      data-preview-fs={v.previewFullscreen ? 'true' : 'false'}
+    >
       <header className="mob-top">
         <div className="brand brand-mob">
-          <div className="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
-              <path
-                d="M4 7.5h9M12 5l3 2.5L12 10M16 12.5H7M8 10l-3 2.5L8 15"
-                stroke="#fff"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          <BrandMark />
           <div className="brand-text">
             <span className="brand-title">Locale MarkDown</span>
             <span className="brand-sub" dir="rtl" lang="fa">
@@ -55,6 +51,16 @@ export function MobileViewer(v: ViewerState) {
             onClick={v.toggleHistory}
           >
             History{v.docs.length > 0 ? ` (${v.docs.length})` : ''}
+          </button>
+          <button
+            type="button"
+            className="tb tb-compact"
+            data-on={v.previewFullscreen ? 'true' : 'false'}
+            aria-pressed={v.previewFullscreen}
+            aria-label={v.previewFullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+            onClick={() => void v.togglePreviewFullscreen()}
+          >
+            Full
           </button>
         </div>
       </header>
@@ -236,6 +242,16 @@ export function MobileViewer(v: ViewerState) {
           <button type="button" className="mob-btn mob-btn-p" aria-label="Export preview as PDF" onClick={v.exportPdf}>
             PDF
           </button>
+          <button
+            type="button"
+            className="mob-btn"
+            data-on={v.previewFullscreen ? 'true' : 'false'}
+            aria-pressed={v.previewFullscreen}
+            aria-label={v.previewFullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+            onClick={() => void v.togglePreviewFullscreen()}
+          >
+            {v.previewFullscreen ? 'Exit FS' : 'Full'}
+          </button>
         </div>
       </footer>
 
@@ -254,6 +270,21 @@ export function MobileViewer(v: ViewerState) {
         onDeleteDoc={v.deleteDoc}
         onDeleteVersion={v.deleteVersion}
       />
+
+      {v.previewFullscreen && (
+        <button
+          type="button"
+          className="fs-exit"
+          aria-label="Exit fullscreen preview"
+          title="Exit fullscreen (Esc)"
+          onClick={() => void v.togglePreviewFullscreen()}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5.5 2.5H3.5v2M10.5 2.5h2v2M5.5 13.5H3.5v-2M10.5 13.5h2v-2" />
+          </svg>
+          Exit
+        </button>
+      )}
 
       {v.notice && (
         <div className="toast" data-tone={v.notice.tone} role="status" aria-live="polite" onClick={v.dismissNotice}>

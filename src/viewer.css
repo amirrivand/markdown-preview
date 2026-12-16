@@ -88,9 +88,8 @@ button:focus-visible {
   height: 32px;
   flex-shrink: 0;
   border-radius: var(--radius);
-  background: linear-gradient(145deg, #0b3d3a, var(--accent) 55%, var(--accent-bright));
-  display: grid;
-  place-items: center;
+  object-fit: cover;
+  display: block;
   box-shadow: 0 4px 14px rgba(15, 118, 110, 0.28);
 }
 .brand-title {
@@ -1099,6 +1098,78 @@ button:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* ---------- preview fullscreen (browser FS API) ---------- */
+.fs-exit {
+  display: none;
+  position: fixed;
+  top: calc(14px + var(--safe-t));
+  inset-inline-end: calc(14px + var(--safe-r));
+  z-index: 90;
+  min-height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid #2c3a34;
+  border-radius: var(--radius-lg);
+  background: rgba(14, 22, 20, 0.88);
+  color: #f4f9f7;
+  font: 700 13px/1 var(--font-ui);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(14, 22, 20, 0.28);
+}
+.fs-exit:hover {
+  background: rgba(15, 118, 110, 0.92);
+  border-color: var(--accent);
+}
+
+html.is-preview-fs .top,
+html.is-preview-fs .tabbar,
+html.is-preview-fs .ed,
+html.is-preview-fs .pane-sash,
+html.is-preview-fs .ph,
+html.is-preview-fs .mob-top,
+html.is-preview-fs .mob-tabs,
+html.is-preview-fs .mob-dock,
+html.is-preview-fs .drawer-backdrop {
+  display: none !important;
+}
+
+html.is-preview-fs .shell-desk .panes,
+html.is-preview-fs .shell-desk .panes[data-src="off"],
+html.is-preview-fs .shell-desk .panes[data-src="on"] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+html.is-preview-fs .shell-desk .pv {
+  border: 0 !important;
+  background: #fff;
+}
+
+html.is-preview-fs .shell-mob .mob-panel.ed,
+html.is-preview-fs .shell-mob #panel-source {
+  display: none !important;
+}
+
+html.is-preview-fs .shell-mob .mob-panel.pv,
+html.is-preview-fs .shell-mob #panel-preview {
+  display: flex !important;
+  visibility: visible !important;
+}
+
+html.is-preview-fs .fs-exit {
+  display: inline-flex;
+}
+
+html.is-preview-fs .md {
+  max-width: 920px;
+  padding-top: 36px;
+  padding-bottom: 72px;
+}
+
+html.is-preview-fs .toast {
+  bottom: calc(18px + var(--safe-b));
 }
 
 /* ---------- toast notification ---------- */

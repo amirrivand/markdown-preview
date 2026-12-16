@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { BrandMark } from './BrandMark';
 import { HistoryPanel } from './HistoryPanel';
 import { Preview } from './Preview';
 import { SourceEditor } from './SourceEditor';
@@ -17,20 +18,6 @@ function loadSplit(): number {
   if (!Number.isFinite(n)) return DEFAULT_SPLIT;
   return Math.min(80, Math.max(20, n));
 }
-
-const BrandMark = () => (
-  <div className="brand-mark" aria-hidden="true">
-    <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-      <path
-        d="M4 7.5h9M12 5l3 2.5L12 10M16 12.5H7M8 10l-3 2.5L8 15"
-        stroke="#fff"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  </div>
-);
 
 export function DesktopViewer(v: ViewerState) {
   const hlFrom = v.hoverBlock ? v.hoverBlock.from : 0;
@@ -105,7 +92,7 @@ export function DesktopViewer(v: ViewerState) {
     : undefined;
 
   return (
-    <div className="shell shell-desk" data-view="desktop">
+    <div className="shell shell-desk" data-view="desktop" data-preview-fs={v.previewFullscreen ? 'true' : 'false'}>
       <header className="top">
         <div className="brand">
           <BrandMark />
@@ -291,6 +278,27 @@ export function DesktopViewer(v: ViewerState) {
             </svg>
             <span className="lb">PDF</span>
           </button>
+
+          <button
+            type="button"
+            className="tb"
+            data-on={v.previewFullscreen ? 'true' : 'false'}
+            aria-pressed={v.previewFullscreen}
+            aria-label={v.previewFullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+            title={v.previewFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen preview only'}
+            onClick={() => void v.togglePreviewFullscreen()}
+          >
+            {v.previewFullscreen ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5.5 2.5H3.5v2M10.5 2.5h2v2M5.5 13.5H3.5v-2M10.5 13.5h2v-2" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 5.5V2.5h3M13.5 5.5V2.5h-3M2.5 10.5v3h3M13.5 10.5v3h-3" />
+              </svg>
+            )}
+            <span className="lb">{v.previewFullscreen ? 'Exit FS' : 'Full'}</span>
+          </button>
         </div>
       </header>
 
@@ -428,6 +436,21 @@ export function DesktopViewer(v: ViewerState) {
         onDeleteDoc={v.deleteDoc}
         onDeleteVersion={v.deleteVersion}
       />
+
+      {v.previewFullscreen && (
+        <button
+          type="button"
+          className="fs-exit"
+          aria-label="Exit fullscreen preview"
+          title="Exit fullscreen (Esc)"
+          onClick={() => void v.togglePreviewFullscreen()}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5.5 2.5H3.5v2M10.5 2.5h2v2M5.5 13.5H3.5v-2M10.5 13.5h2v-2" />
+          </svg>
+          Exit
+        </button>
+      )}
 
       {v.notice && (
         <div className="toast" data-tone={v.notice.tone} role="status" aria-live="polite" onClick={v.dismissNotice}>

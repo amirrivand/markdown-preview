@@ -1,4 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0F766E"/>
-  <path d="M14 26h26M36 18l10 8-10 8M50 38H24M28 30l-10 8 10 8" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#1A9B8E"/>
+      <stop offset="55%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#0A3F3A"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- Geometric M -->
+  <path
+    d="M14 44V20h5.2l8.6 16.8L36.4 20H41.6v24h-4.8V29.2L28.6 44h-3.2L17.2 29.2V44H14Z"
+    fill="#FFFFFF"
+  />
+  <!-- Bidirectional arrows: LTR on top, RTL below -->
+  <path
+    d="M18 48.2h22.5M35.2 45.4 40.5 48.2 35.2 51"
+    stroke="#FFFFFF"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M46 55.2H23.5M28.8 52.4 23.5 55.2 28.8 58"
+    stroke="#D8F3EE"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
 </svg>

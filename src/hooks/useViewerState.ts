@@ -134,6 +134,7 @@ export function useViewerState() {
   const [srcOpen, setSrcOpen] = useState<boolean>(() => readStorage(LS_SRC_OPEN) !== '0');
   const [editable, setEditable] = useState<boolean>(() => readStorage(LS_EDITABLE) !== '0');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('preview');
   const [copied, setCopied] = useState<string | null>(null);
   const [pasteFlash, setPasteFlash] = useState<'ok' | 'x' | null>(null);
@@ -185,6 +186,21 @@ export function useViewerState() {
     },
     [],
   );
+
+  // Keep React state + html class in sync with native Fullscreen API (Esc / F11 / OS exit).
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const active = Boolean(document.fullscreenElement);
+      setPreviewFullscreen(active);
+      document.documentElement.classList.toggle('is-preview-fs', active);
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.documentElement.classList.remove('is-preview-fs');
+    };
+  }, []);
 
   // Warm the print chunk so the first PDF click is not blocked on network.
   useEffect(() => {
@@ -566,6 +582,30 @@ export function useViewerState() {
   const cycleEdDir = useCallback(() => setEdDir((d) => ED_NEXT[d] || 'auto'), []);
   const toggleGuides = useCallback(() => setGuides((g) => !g), []);
 
+  const togglePreviewFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      setHistoryOpen(false);
+      setEditingKey(null);
+      setMobileTab('preview');
+      const root = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (typeof root.requestFullscreen === 'function') {
+        await root.requestFullscreen();
+      } else if (typeof root.webkitRequestFullscreen === 'function') {
+        await root.webkitRequestFullscreen();
+      } else {
+        showNotice('Fullscreen is not supported in this browser', 'err');
+      }
+    } catch {
+      showNotice('Fullscreen was blocked by the browser', 'err');
+    }
+  }, [showNotice]);
+
   const hoverBlock = hoverKey ? findBlockByKey(model.blocks, hoverKey) : undefined;
   const lines = src ? src.split('\n') : [''];
   const words = src.trim() ? src.trim().split(/\s+/).length : 0;
@@ -591,6 +631,8 @@ export function useViewerState() {
     historyOpen,
     setHistoryOpen,
     toggleHistory,
+    previewFullscreen,
+    togglePreviewFullscreen,
     notice,
     dismissNotice,
     tabs: docStore.tabs,

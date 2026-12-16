@@ -3,7 +3,8 @@
   .drawer-backdrop,
   .toast,
   .sw,
-  .lock-pill {
+  .lock-pill,
+  .fs-exit {
     display: none !important;
   }
 }

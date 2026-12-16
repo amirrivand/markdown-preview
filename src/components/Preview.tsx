@@ -1,4 +1,5 @@
 import { memo, type RefObject, type UIEvent } from 'react';
+import brandLogo from '../assets/brand-logo.png';
 import type { DocModel } from '../lib/markdown';
 import { Block, type InlineEditHandlers } from './Block';
 import { Segments } from './Segments';
@@ -49,16 +50,13 @@ export const Preview = memo(function Preview({
       >
         {empty && (
           <div className="empty">
-            <svg width="42" height="42" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-              <rect x="1" y="1" width="32" height="32" rx="9" stroke="#C9C2B4" strokeWidth="1.5" />
-              <path
-                d="M8 13h14M18.5 9.5L22 13l-3.5 3.5M26 21H12M15.5 17.5L12 21l3.5 3.5"
-                stroke="#8A938A"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <img
+              src={brandLogo}
+              width={48}
+              height={48}
+              alt=""
+              style={{ borderRadius: 12, boxShadow: '0 6px 18px rgba(15, 118, 110, 0.22)' }}
+            />
             <div>Nothing to preview yet. Paste Markdown, load the sample, or start typing.</div>
             <div dir="rtl" lang="fa">
               هنوز چیزی برای نمایش نیست — Paste یا Sample را بزنید.
