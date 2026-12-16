@@ -1,5 +1,7 @@
+import { HistoryPanel } from './HistoryPanel';
 import { Preview } from './Preview';
 import { SourceEditor } from './SourceEditor';
+import { TabBar } from './TabBar';
 import { MODES, type ViewerState } from '../hooks/useViewerState';
 
 export function MobileViewer(v: ViewerState) {
@@ -29,10 +31,41 @@ export function MobileViewer(v: ViewerState) {
             </span>
           </div>
         </div>
-        <p className="mob-stat" aria-live="polite">
-          {onSource ? v.statSource : v.statPreview}
-        </p>
+        <div className="mob-top-tools">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.editable}
+            className="sw sw-compact"
+            data-on={v.editable ? 'true' : 'false'}
+            aria-label={v.editable ? 'Editing enabled' : 'Read-only mode'}
+            onClick={v.toggleEditable}
+          >
+            <span className="sw-track" aria-hidden="true">
+              <span className="sw-thumb" />
+            </span>
+            <span className="sw-lb">Edit</span>
+          </button>
+          <button
+            type="button"
+            className="tb tb-compact"
+            data-on={v.historyOpen ? 'true' : 'false'}
+            aria-expanded={v.historyOpen}
+            aria-label="Open history and document library"
+            onClick={v.toggleHistory}
+          >
+            History{v.docs.length > 0 ? ` (${v.docs.length})` : ''}
+          </button>
+        </div>
       </header>
+
+      <TabBar
+        tabs={v.tabs}
+        activeTabId={v.activeTabId}
+        onSelect={v.selectTab}
+        onCreate={v.createTab}
+        onClose={v.closeTab}
+      />
 
       <div className="mob-tabs" role="tablist" aria-label="Editor view">
         <button
@@ -72,6 +105,7 @@ export function MobileViewer(v: ViewerState) {
         >
           <div className="ph mob-ph">
             <span className="pt">Source</span>
+            {!v.editable && <span className="lock-pill">Read-only</span>}
             <div className="ph-actions">
               <button type="button" className="tbd" aria-label={`Editor text direction: ${v.edDirLabel}`} onClick={v.cycleEdDir}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -92,7 +126,7 @@ export function MobileViewer(v: ViewerState) {
             onInput={v.onInput}
             onScroll={v.onEdScrollSolo}
             onCaret={v.onEdCaret}
-            readOnly={!!v.editingKey}
+            readOnly={!v.editable || !!v.editingKey}
           />
         </section>
 
@@ -114,6 +148,7 @@ export function MobileViewer(v: ViewerState) {
             onScroll={v.onPvScrollSolo}
             onHover={v.setHoverKey}
             onCopy={v.copyText}
+            editable={v.editable}
             editingKey={v.editingKey}
             onStartEdit={v.startInlineEdit}
             onCommitEdit={v.commitInlineEdit}
@@ -140,15 +175,44 @@ export function MobileViewer(v: ViewerState) {
           ))}
         </div>
 
-        <div className="mob-actions">
-          <button type="button" className="mob-btn" aria-label="Paste from clipboard" onClick={v.doPaste}>
-            {v.pasteLabel}
+        <div className="mob-actions mob-actions-4">
+          <button
+            type="button"
+            className="mob-btn"
+            data-on={v.activeTab.dirty ? 'true' : 'false'}
+            aria-label="Save document"
+            onClick={() => void v.saveActiveDoc()}
+          >
+            {v.saveLabel}
           </button>
-          <button type="button" className="mob-btn" aria-label="Load sample document" onClick={v.loadSample}>
-            Sample
+          <button
+            type="button"
+            className="mob-btn"
+            aria-label="Share document link"
+            onClick={() => void v.shareCurrentTab()}
+          >
+            {v.shareLabel}
+          </button>
+          <button
+            type="button"
+            className="mob-btn"
+            disabled={!v.editable}
+            aria-label="Paste from clipboard"
+            onClick={v.doPaste}
+          >
+            {v.pasteLabel}
           </button>
           <button type="button" className="mob-btn" aria-label="Copy Markdown source" onClick={v.copySrc}>
             {v.copySrcLabel}
+          </button>
+          <button
+            type="button"
+            className="mob-btn"
+            disabled={!v.editable}
+            aria-label="Load sample document"
+            onClick={v.loadSample}
+          >
+            Sample
           </button>
           <button
             type="button"
@@ -160,7 +224,13 @@ export function MobileViewer(v: ViewerState) {
           >
             Guides
           </button>
-          <button type="button" className="mob-btn mob-btn-x" aria-label="Clear source" onClick={v.clearAll}>
+          <button
+            type="button"
+            className="mob-btn mob-btn-x"
+            disabled={!v.editable}
+            aria-label="Clear source"
+            onClick={v.clearAll}
+          >
             Clear
           </button>
           <button type="button" className="mob-btn mob-btn-p" aria-label="Export preview as PDF" onClick={v.exportPdf}>
@@ -168,6 +238,28 @@ export function MobileViewer(v: ViewerState) {
           </button>
         </div>
       </footer>
+
+      <HistoryPanel
+        open={v.historyOpen}
+        onClose={() => v.setHistoryOpen(false)}
+        activeTab={v.activeTab}
+        editable={v.editable}
+        docs={v.docs}
+        versionsByDoc={v.versionsByDoc}
+        onLoadVersions={v.loadVersions}
+        onSaveCurrent={v.saveActiveDoc}
+        onOpenDoc={v.openDocFromHistory}
+        onRestoreVersion={v.restoreVersion}
+        onRenameDoc={v.renameDoc}
+        onDeleteDoc={v.deleteDoc}
+        onDeleteVersion={v.deleteVersion}
+      />
+
+      {v.notice && (
+        <div className="toast" data-tone={v.notice.tone} role="status" aria-live="polite" onClick={v.dismissNotice}>
+          {v.notice.text}
+        </div>
+      )}
     </div>
   );
 }

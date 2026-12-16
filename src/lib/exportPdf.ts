@@ -386,6 +386,31 @@ function fallbackWindowPrint() {
   window.print();
 }
 
+function collectFontFaceCss(): string {
+  const rules: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      const base = sheet.href || document.baseURI;
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (rule.type === CSSRule.FONT_FACE_RULE) {
+          const resolved = rule.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (_m, q: string, u: string) => {
+            if (/^(?:data:|https?:|blob:)/i.test(u)) return `url(${q}${u}${q})`;
+            try {
+              return `url("${new URL(u, base).href}")`;
+            } catch {
+              return `url(${q}${u}${q})`;
+            }
+          });
+          rules.push(resolved);
+        }
+      }
+    } catch {
+      /* cross-origin stylesheet */
+    }
+  }
+  return rules.join('\n');
+}
+
 function appFontStylesheetHrefs(): string[] {
   return (Array.from(document.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[])
     .map((l) => l.href)
@@ -396,6 +421,7 @@ function buildPrintHtml(title: string, bodyHtml: string, dir: 'rtl' | 'ltr'): st
   const fontLinks = appFontStylesheetHrefs()
     .map((href) => `<link rel="stylesheet" href="${href.replace(/"/g, '&quot;')}">`)
     .join('\n');
+  const fontFaceCss = collectFontFaceCss();
   const escTitle = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const lang = dir === 'rtl' ? 'fa' : document.documentElement.lang || 'en';
   return `<!DOCTYPE html>
@@ -405,7 +431,7 @@ function buildPrintHtml(title: string, bodyHtml: string, dir: 'rtl' | 'ltr'): st
 <meta name="viewport" content="width=794">
 <title>${escTitle}</title>
 ${fontLinks}
-<style>${PRINT_CSS}</style>
+<style>${fontFaceCss}\n${PRINT_CSS}</style>
 </head>
 <body dir="${dir}">${bodyHtml}</body>
 </html>`;

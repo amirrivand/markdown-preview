@@ -29,6 +29,7 @@ export const Preview = memo(function Preview({
   onScroll,
   onHover,
   onCopy,
+  editable,
   editingKey,
   onStartEdit,
   onCommitEdit,
@@ -73,6 +74,7 @@ export const Preview = memo(function Preview({
             copyLabel={b.copyKey ? copyLabelFor(copied, b.copyKey) : ''}
             onHover={onHover}
             onCopy={onCopy}
+            editable={editable}
             editingKey={editingKey}
             onStartEdit={onStartEdit}
             onCommitEdit={onCommitEdit}

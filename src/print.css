@@ -1,0 +1,9 @@
+@media print {
+  .tabbar,
+  .drawer-backdrop,
+  .toast,
+  .sw,
+  .lock-pill {
+    display: none !important;
+  }
+}

@@ -10,13 +10,18 @@ import {
 } from 'react';
 import { replaceLineRange, sliceLineRange } from '../lib/inlineEdit';
 import { buildModel, sample, type BlockView, type Mode } from '../lib/markdown';
+import { buildShareUrl } from '../lib/shareToken';
+import type { DocVersion } from '../lib/storage';
+import { useDocumentStore } from './useDocumentStore';
 
 export const LS_SRC = 'rtl-md-viewer:v2';
 export const LS_SRC_OPEN = 'rtl-md-viewer:srcOpen';
+export const LS_EDITABLE = 'locale-md-viewer:editable';
 const ANCHOR_RATIO = 0.28;
 
 export type EdDir = 'auto' | 'rtl' | 'ltr';
 export type MobileTab = 'source' | 'preview';
+export type Notice = { text: string; tone: 'ok' | 'err' };
 
 export const MODES: { key: Mode; label: string; hint: string }[] = [
   { key: 'auto', label: 'Auto', hint: 'Detect direction per block' },
@@ -97,17 +102,43 @@ function findBlockByKey(blocks: BlockView[], key: string): BlockView | undefined
 }
 
 export function useViewerState() {
-  const [src, setSrc] = useState<string>(() => {
-    const saved = readStorage(LS_SRC);
-    return saved !== null && saved.trim() !== '' ? saved : sample();
-  });
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
+
+  const showNotice = useCallback((text: string, tone: 'ok' | 'err' = 'ok', ms = 2600) => {
+    setNotice({ text, tone });
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), ms);
+  }, []);
+
+  const dismissNotice = useCallback(() => {
+    window.clearTimeout(noticeTimer.current);
+    setNotice(null);
+  }, []);
+
+  const storeCallbacks = useMemo(
+    () => ({
+      onSharedTabOpened: (title: string) => showNotice(`Opened shared document: ${title}`, 'ok', 3200),
+      onShareDecodeFailed: () => showNotice('Invalid or corrupted share link', 'err', 3600),
+    }),
+    [showNotice],
+  );
+
+  const docStore = useDocumentStore(storeCallbacks);
+  const src = docStore.activeTab.src;
+  const setSrc = docStore.setActiveTabSrc;
+
   const [mode, setMode] = useState<Mode>('auto');
   const [edDir, setEdDir] = useState<EdDir>('auto');
   const [guides, setGuides] = useState(false);
   const [srcOpen, setSrcOpen] = useState<boolean>(() => readStorage(LS_SRC_OPEN) !== '0');
+  const [editable, setEditable] = useState<boolean>(() => readStorage(LS_EDITABLE) !== '0');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('preview');
   const [copied, setCopied] = useState<string | null>(null);
   const [pasteFlash, setPasteFlash] = useState<'ok' | 'x' | null>(null);
+  const [saveFlash, setSaveFlash] = useState<'ok' | null>(null);
+  const [shareFlash, setShareFlash] = useState<'ok' | 'x' | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [edScroll, setEdScroll] = useState(0);
@@ -118,16 +149,25 @@ export function useViewerState() {
   const syncTimer = useRef<number | undefined>(undefined);
   const copyTimer = useRef<number | undefined>(undefined);
   const pasteTimer = useRef<number | undefined>(undefined);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const shareTimer = useRef<number | undefined>(undefined);
   const srcRef = useRef(src);
   srcRef.current = src;
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
 
   const model = useMemo(() => buildModel(src, mode), [src, mode]);
   const modelRef = useRef(model);
   modelRef.current = model;
 
+  // Reset transient editor/preview state when switching tabs.
   useEffect(() => {
-    writeStorage(LS_SRC, src);
-  }, [src]);
+    setHoverKey(null);
+    setEditingKey(null);
+    setEdScroll(0);
+    if (taRef.current) taRef.current.scrollTop = 0;
+    if (pvRef.current) pvRef.current.scrollTop = 0;
+  }, [docStore.activeTabId]);
 
   useEffect(() => {
     if (!editingKey) return;
@@ -139,6 +179,9 @@ export function useViewerState() {
       window.clearTimeout(syncTimer.current);
       window.clearTimeout(copyTimer.current);
       window.clearTimeout(pasteTimer.current);
+      window.clearTimeout(saveTimer.current);
+      window.clearTimeout(shareTimer.current);
+      window.clearTimeout(noticeTimer.current);
     },
     [],
   );
@@ -265,13 +308,22 @@ export function useViewerState() {
     /* preview scroll alone — no sync partner on mobile tabs */
   }, []);
 
-  const onInput = useCallback((e: ChangeEvent<HTMLTextAreaElement>) => setSrc(e.target.value), []);
+  const onInput = useCallback(
+    (e: ChangeEvent<HTMLTextAreaElement>) => {
+      if (!editableRef.current) return;
+      setSrc(e.target.value);
+    },
+    [setSrc],
+  );
 
-  const onEdCaret = useCallback((e: SyntheticEvent<HTMLTextAreaElement>) => {
-    if (editingKey) return;
-    const b = blockAtLine(modelRef.current.blocks, lineAt(e.currentTarget));
-    setHoverKey(b ? b.key : null);
-  }, [editingKey]);
+  const onEdCaret = useCallback(
+    (e: SyntheticEvent<HTMLTextAreaElement>) => {
+      if (editingKey) return;
+      const b = blockAtLine(modelRef.current.blocks, lineAt(e.currentTarget));
+      setHoverKey(b ? b.key : null);
+    },
+    [editingKey],
+  );
 
   const setHoverKeySafe = useCallback(
     (key: string | null) => {
@@ -282,6 +334,7 @@ export function useViewerState() {
   );
 
   const startInlineEdit = useCallback((key: string) => {
+    if (!editableRef.current) return;
     setEditingKey(key);
     setHoverKey(key);
   }, []);
@@ -290,13 +343,17 @@ export function useViewerState() {
     setEditingKey(null);
   }, []);
 
-  const commitInlineEdit = useCallback((from: number, to: number, text: string) => {
-    setEditingKey(null);
-    setSrc((prev) => {
-      const next = replaceLineRange(prev, from, to, text);
-      return next === prev ? prev : next;
-    });
-  }, []);
+  const commitInlineEdit = useCallback(
+    (from: number, to: number, text: string) => {
+      setEditingKey(null);
+      if (!editableRef.current) return;
+      setSrc((prev) => {
+        const next = replaceLineRange(prev, from, to, text);
+        return next === prev ? prev : next;
+      });
+    },
+    [setSrc],
+  );
 
   const getBlockSource = useCallback((from: number, to: number) => sliceLineRange(srcRef.current, from, to), []);
 
@@ -307,17 +364,32 @@ export function useViewerState() {
     });
   }, []);
 
+  const toggleEditable = useCallback(() => {
+    setEditable((prev) => {
+      const next = !prev;
+      writeStorage(LS_EDITABLE, next ? '1' : '0');
+      if (!next) setEditingKey(null);
+      return next;
+    });
+  }, []);
+
+  const toggleHistory = useCallback(() => {
+    setHistoryOpen((open) => !open);
+  }, []);
+
   const loadSample = useCallback(() => {
+    if (!editableRef.current) return;
     setSrc(sample());
     setHoverKey(null);
     setEditingKey(null);
-  }, []);
+  }, [setSrc]);
 
   const clearAll = useCallback(() => {
+    if (!editableRef.current) return;
     setSrc('');
     setHoverKey(null);
     setEditingKey(null);
-  }, []);
+  }, [setSrc]);
 
   const flashCopied = useCallback((k: string) => {
     setCopied(k);
@@ -343,12 +415,102 @@ export function useViewerState() {
 
   const copySrc = useCallback(() => copyText(src, 'src'), [copyText, src]);
 
+  const saveActiveDoc = useCallback(
+    async (customTitle?: string) => {
+      const saved = await docStore.saveCurrentTab(customTitle);
+      setSaveFlash('ok');
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => setSaveFlash(null), 1600);
+      showNotice(`Saved "${saved.title}"`, 'ok', 2200);
+      return saved;
+    },
+    [docStore, showNotice],
+  );
+
+  // Ctrl/Cmd+S saves the current tab into the library + appends a version.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void saveActiveDoc();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saveActiveDoc]);
+
+  const shareCurrentTab = useCallback(async () => {
+    const flash = (s: 'ok' | 'x') => {
+      setShareFlash(s);
+      window.clearTimeout(shareTimer.current);
+      shareTimer.current = window.setTimeout(() => setShareFlash(null), 1800);
+    };
+    const res = await buildShareUrl(srcRef.current);
+    if (!res.ok) {
+      if (res.reason === 'empty') {
+        flash('x');
+        showNotice('Nothing to share in this tab', 'err');
+        return;
+      }
+      if (res.reason === 'too-large') {
+        flash('x');
+        copyText(srcRef.current, 'src');
+        showNotice('Document is too large for a share link — copied Markdown source instead', 'err', 4200);
+        return;
+      }
+      flash('x');
+      showNotice('Could not generate share link', 'err');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(res.url);
+        flash('ok');
+        showNotice('Share link copied to clipboard', 'ok', 2600);
+      } else {
+        flash('x');
+        showNotice('Clipboard unavailable — copy link blocked', 'err');
+      }
+    } catch {
+      flash('x');
+      showNotice('Clipboard blocked — grant clipboard permission to copy share link', 'err', 3400);
+    }
+  }, [copyText, showNotice]);
+
+  const restoreVersion = useCallback(
+    (version: DocVersion, target: 'current' | 'new') => {
+      if (target === 'current' && !editableRef.current) {
+        showNotice('Enable Editable to restore into the current tab, or open in a new tab', 'err');
+        return;
+      }
+      docStore.restoreVersion(version, target);
+      setHistoryOpen(false);
+      showNotice(
+        target === 'new'
+          ? `Opened snapshot of "${version.title}" in a new tab`
+          : `Restored snapshot into current tab`,
+        'ok',
+      );
+    },
+    [docStore, showNotice],
+  );
+
+  const openDocFromHistory = useCallback(
+    (docId: string) => {
+      docStore.openDocInTab(docId);
+      setHistoryOpen(false);
+    },
+    [docStore],
+  );
+
   const exportPdf = useCallback(() => {
+    const title = docStore.activeTab.title || 'Locale MarkDown';
     // Eager path keeps the call inside the user-gesture turn when possible.
     void import('../lib/exportPdf')
       .then(async ({ exportPreviewPdf }) => {
         try {
-          await exportPreviewPdf('Locale MarkDown');
+          await exportPreviewPdf(title);
         } catch {
           try {
             document.documentElement.classList.add('is-printing');
@@ -370,9 +532,10 @@ export function useViewerState() {
           window.setTimeout(() => document.documentElement.classList.remove('is-printing'), 1000);
         }
       });
-  }, []);
+  }, [docStore.activeTab.title]);
 
   const doPaste = useCallback(() => {
+    if (!editableRef.current) return;
     const flash = (ok: boolean) => {
       setPasteFlash(ok ? 'ok' : 'x');
       window.clearTimeout(pasteTimer.current);
@@ -398,7 +561,7 @@ export function useViewerState() {
     } catch {
       flash(false);
     }
-  }, []);
+  }, [setSrc]);
 
   const cycleEdDir = useCallback(() => setEdDir((d) => ED_NEXT[d] || 'auto'), []);
   const toggleGuides = useCallback(() => setGuides((g) => !g), []);
@@ -411,6 +574,8 @@ export function useViewerState() {
   const statPreview = `${model.blocks.length} blocks · ${c.rtl} RTL · ${c.ltr} LTR · ${c.lock} locked`;
   const copySrcLabel = copied === 'src' ? 'Copied' : copied === 'src:x' ? 'Blocked' : 'Copy';
   const pasteLabel = pasteFlash === 'ok' ? 'Pasted' : pasteFlash === 'x' ? 'Blocked' : 'Paste';
+  const saveLabel = saveFlash === 'ok' ? 'Saved' : 'Save';
+  const shareLabel = shareFlash === 'ok' ? 'Copied' : shareFlash === 'x' ? 'Failed' : 'Share';
   const srcToggleLabel = srcOpen ? 'Collapse source for full preview' : 'Show source panel';
   const edDirLabel = ED_LABELS[edDir] || 'Auto';
 
@@ -421,6 +586,29 @@ export function useViewerState() {
     edDir,
     guides,
     srcOpen,
+    editable,
+    toggleEditable,
+    historyOpen,
+    setHistoryOpen,
+    toggleHistory,
+    notice,
+    dismissNotice,
+    tabs: docStore.tabs,
+    activeTabId: docStore.activeTabId,
+    activeTab: docStore.activeTab,
+    selectTab: docStore.selectTab,
+    createTab: () => docStore.createTab(),
+    closeTab: docStore.closeTab,
+    docs: docStore.docs,
+    versionsByDoc: docStore.versionsByDoc,
+    loadVersions: docStore.loadVersions,
+    saveActiveDoc,
+    openDocFromHistory,
+    restoreVersion,
+    renameDoc: docStore.renameDoc,
+    deleteDoc: docStore.deleteDoc,
+    deleteVersion: docStore.deleteVersion,
+    shareCurrentTab,
     mobileTab,
     setMobileTab,
     copied,
@@ -440,6 +628,8 @@ export function useViewerState() {
     statPreview,
     copySrcLabel,
     pasteLabel,
+    saveLabel,
+    shareLabel,
     srcToggleLabel,
     edDirLabel,
     onInput,
