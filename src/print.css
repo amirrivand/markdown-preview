@@ -1,0 +1,10 @@
+@media print {
+  .tabbar,
+  .drawer-backdrop,
+  .toast,
+  .sw,
+  .lock-pill,
+  .fs-exit {
+    display: none !important;
+  }
+}

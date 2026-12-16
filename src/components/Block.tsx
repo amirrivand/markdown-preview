@@ -11,12 +11,14 @@ import {
 import { isInlineEditable } from '../lib/inlineEdit';
 import type { BlockView } from '../lib/markdown';
 import { CodeLines, HighlightedPre } from './CodeLines';
+import { MermaidDiagram } from './MermaidDiagram';
 import { KatexMath, Segments } from './Segments';
 
 interface BodyProps {
   b: BlockView;
   copyLabel: string;
   onCopy: (text: string, key: string) => void;
+  editable: boolean;
   editingKey: string | null;
   onStartEdit: (key: string) => void;
   onCommitEdit: (from: number, to: number, text: string) => void;
@@ -117,6 +119,7 @@ function InlineEditor({ initial, dir, singleLineCommit, onCommit, onCancel }: In
 
 function EditableShell({
   b,
+  editable: editingAllowed,
   editing,
   onStartEdit,
   onCommitEdit,
@@ -125,6 +128,7 @@ function EditableShell({
   children,
 }: {
   b: BlockView;
+  editable: boolean;
   editing: boolean;
   onStartEdit: (key: string) => void;
   onCommitEdit: (from: number, to: number, text: string) => void;
@@ -132,7 +136,7 @@ function EditableShell({
   getBlockSource: (from: number, to: number) => string;
   children: ReactNode;
 }) {
-  const editable = isInlineEditable(b.kind);
+  const editable = editingAllowed && isInlineEditable(b.kind);
 
   const onDoubleClick = (e: MouseEvent) => {
     if (!editable || editing) return;
@@ -143,7 +147,7 @@ function EditableShell({
     onStartEdit(b.key);
   };
 
-  if (editing) {
+  if (editing && editingAllowed) {
     return (
       <InlineEditor
         initial={getBlockSource(b.from, b.to)}
@@ -172,6 +176,7 @@ export function BlockBody({
   b,
   copyLabel,
   onCopy,
+  editable,
   editingKey,
   onStartEdit,
   onCommitEdit,
@@ -182,6 +187,7 @@ export function BlockBody({
   const shell = (node: ReactNode) => (
     <EditableShell
       b={b}
+      editable={editable}
       editing={editing}
       onStartEdit={onStartEdit}
       onCommitEdit={onCommitEdit}
@@ -215,6 +221,7 @@ export function BlockBody({
               b={c}
               copyLabel={copyLabel}
               onCopy={onCopy}
+              editable={editable}
               editingKey={editingKey}
               onStartEdit={onStartEdit}
               onCommitEdit={onCommitEdit}
@@ -314,11 +321,7 @@ export function BlockBody({
         <figure className="flow">
           <div className="flowh">{b.flowTitle} · LTR</div>
           <div className="flowb">
-            {b.flowOk ? (
-              <img className="im" src={b.svgUrl} alt="Diagram" />
-            ) : (
-              <HighlightedPre className="flow-err" text={b.flowErr} lang="plaintext" />
-            )}
+            <MermaidDiagram source={b.text} />
           </div>
         </figure>
       );
@@ -368,6 +371,7 @@ export function BlockBody({
 }
 
 export interface InlineEditHandlers {
+  editable: boolean;
   editingKey: string | null;
   onStartEdit: (key: string) => void;
   onCommitEdit: (from: number, to: number, text: string) => void;
@@ -392,6 +396,7 @@ export const Block = memo(function Block({
   copyLabel,
   onHover,
   onCopy,
+  editable,
   editingKey,
   onStartEdit,
   onCommitEdit,
@@ -423,6 +428,7 @@ export const Block = memo(function Block({
         b={b}
         copyLabel={copyLabel}
         onCopy={onCopy}
+        editable={editable}
         editingKey={editingKey}
         onStartEdit={onStartEdit}
         onCommitEdit={onCommitEdit}

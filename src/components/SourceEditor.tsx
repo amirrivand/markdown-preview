@@ -87,7 +87,7 @@ export const SourceEditor = memo(function SourceEditor({
   readOnly = false,
 }: SourceEditorProps) {
   return (
-    <div className="ed-body">
+    <div className="ed-body" data-readonly={readOnly ? 'true' : 'false'}>
       <label htmlFor={id} className="sr">
         Markdown source
       </label>

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { BrandMark } from './BrandMark';
+import { HistoryPanel } from './HistoryPanel';
 import { Preview } from './Preview';
 import { SourceEditor } from './SourceEditor';
+import { TabBar } from './TabBar';
 import { MODES, readStorage, writeStorage, type ViewerState } from '../hooks/useViewerState';
 
 const LS_SPLIT = 'locale-md-viewer:split';
@@ -15,20 +18,6 @@ function loadSplit(): number {
   if (!Number.isFinite(n)) return DEFAULT_SPLIT;
   return Math.min(80, Math.max(20, n));
 }
-
-const BrandMark = () => (
-  <div className="brand-mark" aria-hidden="true">
-    <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-      <path
-        d="M4 7.5h9M12 5l3 2.5L12 10M16 12.5H7M8 10l-3 2.5L8 15"
-        stroke="#fff"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  </div>
-);
 
 export function DesktopViewer(v: ViewerState) {
   const hlFrom = v.hoverBlock ? v.hoverBlock.from : 0;
@@ -103,7 +92,7 @@ export function DesktopViewer(v: ViewerState) {
     : undefined;
 
   return (
-    <div className="shell shell-desk" data-view="desktop">
+    <div className="shell shell-desk" data-view="desktop" data-preview-fs={v.previewFullscreen ? 'true' : 'false'}>
       <header className="top">
         <div className="brand">
           <BrandMark />
@@ -131,6 +120,21 @@ export function DesktopViewer(v: ViewerState) {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={v.editable}
+            className="sw"
+            data-on={v.editable ? 'true' : 'false'}
+            title={v.editable ? 'Editing enabled (click to lock)' : 'Read-only mode (click to enable editing)'}
+            onClick={v.toggleEditable}
+          >
+            <span className="sw-track" aria-hidden="true">
+              <span className="sw-thumb" />
+            </span>
+            <span className="lb">Editable</span>
+          </button>
 
           <button
             type="button"
@@ -165,7 +169,64 @@ export function DesktopViewer(v: ViewerState) {
 
           <span className="vr" aria-hidden="true" />
 
-          <button type="button" className="tb" aria-label="Load sample document" onClick={v.loadSample}>
+          <button
+            type="button"
+            className="tb"
+            data-on={v.activeTab.dirty ? 'true' : 'false'}
+            aria-label="Save document and version snapshot"
+            title="Save to local library & version history (Ctrl/⌘+S)"
+            onClick={() => void v.saveActiveDoc()}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 2.5h8l2.5 2.5v8.5h-10.5z" />
+              <path d="M5.5 2.5v3.5h5V2.5M5.5 13.5V9.5h5v4" />
+            </svg>
+            <span className="lb">{v.saveLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            className="tb"
+            data-on={v.historyOpen ? 'true' : 'false'}
+            aria-expanded={v.historyOpen}
+            aria-label="Open history and document library"
+            title="Library & version history"
+            onClick={v.toggleHistory}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.5 8a5.5 5.5 0 1 0 1.4-3.7L2.5 5.7" />
+              <path d="M2.5 2.5v3.2h3.2M8 5v3.2l2.2 1.3" />
+            </svg>
+            <span className="lb">History</span>
+            {v.docs.length > 0 && <span className="tb-count">{v.docs.length}</span>}
+          </button>
+
+          <button
+            type="button"
+            className="tb"
+            aria-label="Share document as token link"
+            title="Copy serverless token share link"
+            onClick={() => void v.shareCurrentTab()}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="3.5" r="1.8" />
+              <circle cx="4" cy="8" r="1.8" />
+              <circle cx="12" cy="12.5" r="1.8" />
+              <path d="M5.6 7.1l4.8-2.7M5.6 8.9l4.8 2.7" />
+            </svg>
+            <span className="lb">{v.shareLabel}</span>
+          </button>
+
+          <span className="vr" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="tb"
+            disabled={!v.editable}
+            aria-label="Load sample document"
+            title={v.editable ? 'Load sample document' : 'Enable Editable to load sample'}
+            onClick={v.loadSample}
+          >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 1.8h5l3 3v9.4H4z" />
               <path d="M9 1.8v3h3M6.3 8.5h3.4M6.3 11h3.4" />
@@ -173,7 +234,14 @@ export function DesktopViewer(v: ViewerState) {
             <span className="lb">Sample</span>
           </button>
 
-          <button type="button" className="tb" aria-label="Paste from clipboard" onClick={v.doPaste}>
+          <button
+            type="button"
+            className="tb"
+            disabled={!v.editable}
+            aria-label="Paste from clipboard"
+            title={v.editable ? 'Paste from clipboard' : 'Enable Editable to paste'}
+            onClick={v.doPaste}
+          >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
               <rect x="5" y="2.5" width="6" height="2.2" rx="1" />
               <path d="M4 4.5h8v9.2H4z" />
@@ -181,7 +249,14 @@ export function DesktopViewer(v: ViewerState) {
             <span className="lb">{v.pasteLabel}</span>
           </button>
 
-          <button type="button" className="tb tbx" aria-label="Clear source" onClick={v.clearAll}>
+          <button
+            type="button"
+            className="tb tbx"
+            disabled={!v.editable}
+            aria-label="Clear source"
+            title={v.editable ? 'Clear source' : 'Enable Editable to clear'}
+            onClick={v.clearAll}
+          >
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2.8 4.2h10.4M6 4.2V2.5h4v1.7M4.4 4.2l.6 9.3h6l.6-9.3" />
             </svg>
@@ -203,8 +278,37 @@ export function DesktopViewer(v: ViewerState) {
             </svg>
             <span className="lb">PDF</span>
           </button>
+
+          <button
+            type="button"
+            className="tb"
+            data-on={v.previewFullscreen ? 'true' : 'false'}
+            aria-pressed={v.previewFullscreen}
+            aria-label={v.previewFullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+            title={v.previewFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen preview only'}
+            onClick={() => void v.togglePreviewFullscreen()}
+          >
+            {v.previewFullscreen ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5.5 2.5H3.5v2M10.5 2.5h2v2M5.5 13.5H3.5v-2M10.5 13.5h2v-2" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 5.5V2.5h3M13.5 5.5V2.5h-3M2.5 10.5v3h3M13.5 10.5v3h-3" />
+              </svg>
+            )}
+            <span className="lb">{v.previewFullscreen ? 'Exit FS' : 'Full'}</span>
+          </button>
         </div>
       </header>
+
+      <TabBar
+        tabs={v.tabs}
+        activeTabId={v.activeTabId}
+        onSelect={v.selectTab}
+        onCreate={v.createTab}
+        onClose={v.closeTab}
+      />
 
       <main
         ref={panesRef}
@@ -216,6 +320,7 @@ export function DesktopViewer(v: ViewerState) {
         <section className="pane ed" aria-label="Markdown source" aria-hidden={!v.srcOpen}>
           <div className="ph">
             <span className="pt">Source</span>
+            {!v.editable && <span className="lock-pill">Read-only</span>}
             <span className="pm">
               <span className="pm-long">{v.statSource}</span>
             </span>
@@ -244,7 +349,7 @@ export function DesktopViewer(v: ViewerState) {
             onInput={v.onInput}
             onScroll={v.onEdScroll}
             onCaret={v.onEdCaret}
-            readOnly={!!v.editingKey}
+            readOnly={!v.editable || !!v.editingKey}
           />
         </section>
 
@@ -306,6 +411,7 @@ export function DesktopViewer(v: ViewerState) {
             onScroll={v.onPvScroll}
             onHover={v.setHoverKey}
             onCopy={v.copyText}
+            editable={v.editable}
             editingKey={v.editingKey}
             onStartEdit={v.startInlineEdit}
             onCommitEdit={v.commitInlineEdit}
@@ -314,6 +420,43 @@ export function DesktopViewer(v: ViewerState) {
           />
         </section>
       </main>
+
+      <HistoryPanel
+        open={v.historyOpen}
+        onClose={() => v.setHistoryOpen(false)}
+        activeTab={v.activeTab}
+        editable={v.editable}
+        docs={v.docs}
+        versionsByDoc={v.versionsByDoc}
+        onLoadVersions={v.loadVersions}
+        onSaveCurrent={v.saveActiveDoc}
+        onOpenDoc={v.openDocFromHistory}
+        onRestoreVersion={v.restoreVersion}
+        onRenameDoc={v.renameDoc}
+        onDeleteDoc={v.deleteDoc}
+        onDeleteVersion={v.deleteVersion}
+      />
+
+      {v.previewFullscreen && (
+        <button
+          type="button"
+          className="fs-exit"
+          aria-label="Exit fullscreen preview"
+          title="Exit fullscreen (Esc)"
+          onClick={() => void v.togglePreviewFullscreen()}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5.5 2.5H3.5v2M10.5 2.5h2v2M5.5 13.5H3.5v-2M10.5 13.5h2v-2" />
+          </svg>
+          Exit
+        </button>
+      )}
+
+      {v.notice && (
+        <div className="toast" data-tone={v.notice.tone} role="status" aria-live="polite" onClick={v.dismissNotice}>
+          {v.notice.text}
+        </div>
+      )}
     </div>
   );
 }
